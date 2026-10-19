@@ -1,0 +1,38 @@
+import {NetworkPose} from './network-pose.js';
+import {Match} from './engine.js';
+import {PitchRenderer} from './render3d.js';
+import {ChargeInput} from './charge-input.js';
+const visualPose=new NetworkPose();
+const $=id=>document.getElementById(id),keys=new Set(),touch={x:0,y:0,sprint:false},charge=new ChargeInput();
+let epoch=0,session=null,match=null,pitch=null,pending=null,seq=0,actions=[],command=null,active=false,last=performance.now(),frames=0,fpsAt=last,fps=0,rtt=0,joyId=null;
+const status=text=>$('status').textContent=text;
+async function post(path,data){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);try{const response=await fetch('/api/rooms/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data),signal:controller.signal});const value=await response.json();if(!response.ok)throw Object.assign(new Error(value.error||'Request failed.'),{status:response.status});return value;}finally{clearTimeout(timer);}}
+function snapshot(data){const state=data.match;if(data.seat===1)for(const p of state.players){if(p.seat===0)p.seat=1;else if(p.seat===1)p.seat=0;}if(!match)match=new Match();Object.assign(match,state);
+ if(!pitch){try{pitch=new PitchRenderer($('game'),match);}catch{status('3D could not start. Open in Android Chrome with WebGL enabled.');}}
+ $('level').textContent=match.difficulty.charAt(0).toUpperCase()+match.difficulty.slice(1)+' AI';
+ $('score').textContent=match.score.join(' : ');$('clock').textContent=match.clock();$('room').textContent='ROOM '+session.code;$('assignment').textContent=`You: ${data.seat===0?'Volt':'Ember'} midfielder · one person, one footballer`;
+ $('advance').hidden=data.seat!==0||!['ready','halftime'].includes(match.phase);$('advance').disabled=!data.connected.every(Boolean);$('advance').textContent=match.phase==='halftime'?'Second half':'Start match';
+ status(match.phase==='finished'?'Full-time. Leave and create a new room to replay.':!data.connected.every(Boolean)?'Waiting for the other phone. AI covers an absent player during the match.':match.phase==='ready'?'Both phones connected. Room creator can start.':match.phase==='halftime'?'Half-time. Room creator can start the second half.':'Live shared match · '+(match.ball.owner===match.primary().id?'Your ball. Hold PASS or SHOOT, then release.':'Move into space or CALL for the ball.'));
+}
+async function enter(path){$('create').disabled=$('join').disabled=true;try{const data=await post(path,path==='join'?{code:$('code').value.trim().toUpperCase()}:{difficulty:$('room-difficulty').value});session={code:data.code,token:data.token};$('lobby').hidden=true;$('match-view').hidden=false;active=true;const run=++epoch;snapshot(data);seq=0;pending=null;void sync(run);}catch(e){$('lobby-error').textContent=e.message;}finally{$('create').disabled=$('join').disabled=false;}}
+$('create').onclick=()=>enter('create');$('join').onclick=()=>enter('join');
+function input(){if(document.hidden)return {x:0,y:0,sprint:false};const n=k=>keys.has(k)?1:0,x=n('d')-n('a')+touch.x,y=n('s')-n('w')+touch.y;return {...(pitch?.controls(x,y)||{x,y}),sprint:touch.sprint||keys.has('shift')};}
+async function sync(run){if(!active||run!==epoch)return;const began=performance.now();if(!pending){pending={...session,seq:seq++,input:input(),actions:actions.splice(0,4),...(command?{command}:{})};command=null;}
+ try{const data=await post('sync',pending);if(!active||run!==epoch)return;rtt=Math.round(performance.now()-began);pending=null;snapshot(data);}catch(e){if(run!==epoch||!active)return;status('Connection: '+e.message+' AI covers your position if updates stop.');if([403,404].includes(e.status)||e.message.includes('window expired')){active=false;status(e.message+' Reload to create or join another room.');return;}}
+ if(active&&run===epoch)setTimeout(()=>sync(run),Math.max(20,100-(performance.now()-began)));}
+function clear(){keys.clear();charge.clear();touch.x=touch.y=0;touch.sprint=false;joyId=null;$('stick').style.transform='';actions=[];document.querySelectorAll('.held').forEach(b=>b.classList.remove('held'));}
+$('advance').onclick=()=>{command=match.phase==='halftime'?'second_half':'start';};
+$('leave').onclick=()=>{epoch++;active=false;clear();session=null;pitch?.dispose();pitch=null;match=null;$('match-view').hidden=true;$('lobby').hidden=false;};
+const joy=$('joystick');function move(e){const box=joy.getBoundingClientRect(),x=(e.clientX-box.left-box.width/2)/35,y=(e.clientY-box.top-box.height/2)/35,n=Math.max(1,Math.hypot(x,y));touch.x=x/n;touch.y=y/n;$('stick').style.transform=`translate(${touch.x*30}px,${touch.y*30}px)`;}
+joy.onpointerdown=e=>{if(joyId!==null)return;e.preventDefault();joyId=e.pointerId;joy.setPointerCapture(joyId);move(e);};joy.onpointermove=e=>{if(e.pointerId===joyId)move(e);};for(const event of ['pointerup','pointercancel','lostpointercapture'])joy.addEventListener(event,e=>{if(e.pointerId===joyId){joyId=null;touch.x=touch.y=0;$('stick').style.transform='';}});
+function action(value,power=0){if(actions.length<4&&match?.phase==='playing')actions.push({action:value,charge:power});}
+for(const b of document.querySelectorAll('[data-action]')){const name=b.dataset.action,charged=['pass','shoot'].includes(name);b.onpointerdown=e=>{e.preventDefault();if(!active)return;b.setPointerCapture(e.pointerId);b.classList.add('held');if(charged)charge.begin('p'+e.pointerId,name,0);else action(name);};b.onpointerup=e=>{const held=charge.release('p'+e.pointerId);if(held)action(held.action,held.charge);b.classList.remove('held');};for(const event of ['pointercancel','lostpointercapture'])b.addEventListener(event,e=>{charge.held.delete('p'+e.pointerId);b.classList.remove('held');});b.onclick=e=>{if(e.detail===0)action(name);};}
+$('sprint').onpointerdown=e=>{touch.sprint=true;e.target.setPointerCapture(e.pointerId);e.target.classList.add('held');};for(const event of ['pointerup','pointercancel','lostpointercapture'])$('sprint').addEventListener(event,()=>{touch.sprint=false;$('sprint').classList.remove('held');});
+const mapping={e:'pass',' ':'shoot',c:'chip',q:'tackle',r:'call'};
+window.addEventListener('keydown',e=>{if(!active||['INPUT','SELECT','BUTTON'].includes(e.target.tagName))return;const k=e.key.toLowerCase();if(mapping[k]||['w','a','s','d','shift'].includes(k)){e.preventDefault();if(!e.repeat&&mapping[k]){if(['pass','shoot'].includes(mapping[k]))charge.begin(k,mapping[k],0);else action(mapping[k]);}keys.add(k);}});window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();keys.delete(k);const h=charge.release(k);if(h)action(h.action,h.charge);});window.addEventListener('blur',clear);document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();});
+$('camera').onchange=()=>{if(pitch){pitch.mode=$('camera').value;pitch.reset();}};$('quality').onchange=()=>pitch?.setQuality($('quality').value);
+$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else{await document.documentElement.requestFullscreen();try{await screen.orientation?.lock('landscape');}catch{}}}catch{status('Full screen unavailable. Turn your phone sideways.');}};
+new ResizeObserver(()=>pitch?.resize()).observe($('arena'));
+function frame(now){const dt=Math.min(.1,(now-last)/1000);last=now;frames++;if(now-fpsAt>=1000){fps=Math.round(frames*1000/(now-fpsAt));fpsAt=now;frames=0;$('metrics').textContent=`${fps} FPS · ${rtt} ms round trip`;}
+ if(pitch&&match){pitch.adapt(dt);pitch.update(match,dt,false,visualPose.sample(match,dt));const h=charge.strongest();if(h)$('metrics').textContent=`${h.action.toUpperCase()} ${Math.round(h.charge*100)}% · release`;}
+ requestAnimationFrame(frame);}requestAnimationFrame(frame);

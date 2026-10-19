@@ -1,0 +1,2 @@
+import {roomAPI} from './api.js';
+export default {async fetch(request,env){const path=new URL(request.url).pathname;if(path.startsWith('/api/rooms/'))return roomAPI(request,env);const key=path==='/'?'/index.html':path;const asset=ASSETS[key];if(!asset)return new Response('Not found',{status:404});return new Response(Uint8Array.from(atob(asset.data),c=>c.charCodeAt(0)),{headers:{'content-type':asset.type,'cache-control':'no-cache','x-content-type-options':'nosniff'}});}};
