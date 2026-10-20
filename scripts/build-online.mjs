@@ -1,0 +1,6 @@
+import fs from 'node:fs';import path from 'node:path';
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.jpg':'image/jpeg','.png':'image/png','.txt':'text/plain'};
+const assets={};function walk(dir){for(const item of fs.readdirSync(dir,{withFileTypes:true})){if(item.name==='server'||item.name==='.openai')continue;const file=path.join(dir,item.name);if(item.isDirectory())walk(file);else assets['/'+path.relative('dist',file)]={type:types[path.extname(file)]||'application/octet-stream',data:fs.readFileSync(file).toString('base64')};}}walk('dist');
+const clean=s=>s.replace(/^import .*;\n/gm,'').replace(/export (const|class|function|async function) /g,'$1 ');
+const output=['const ASSETS='+JSON.stringify(assets)+';',clean(fs.readFileSync('dist/engine.js','utf8')),clean(fs.readFileSync('worker/rooms.js','utf8')),clean(fs.readFileSync('worker/api.js','utf8')),fs.readFileSync('worker/index.js','utf8').replace(/^import .*;\n/gm,'')].join('\n');
+fs.mkdirSync('dist/server',{recursive:true});fs.mkdirSync('dist/.openai',{recursive:true});fs.writeFileSync('dist/server/index.js',output);fs.copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');console.log('Built online Worker with embedded local assets.');

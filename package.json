@@ -1,0 +1,17 @@
+{
+  "name": "strike-5-match-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/match.test.mjs && node tests/portrait.test.mjs && node tests/avatar-flow.test.mjs && node tests/experience.test.mjs && node tests/advanced-match.test.mjs && node tests/client-flow.test.mjs && node tests/smooth-motion.test.mjs && node --test tests/character.test.mjs && node --test tests/rooms.test.mjs",
+    "dev": "vite",
+    "build:online": "node scripts/build-online.mjs",
+    "dev:online": "node scripts/local-online.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "vite": "^8.3.3"
+  }
+}
